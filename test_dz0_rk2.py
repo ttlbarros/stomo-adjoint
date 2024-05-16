@@ -29,8 +29,8 @@ xLim = [x[0], x[-1]]
 zLim = [z[0], z[-1]]
 x0_p = 1500 / 1000
 z0_p = 1500 / 1000
-angle_p = 30
-tmax = 0.4
+angle_p = 40
+tmax = 0.2
 theta0_p = np.pi * (180 - angle_p) / 180
 
 v0_p = adj.interp2d_bsplines_core(adj.mirrorW2d(coeffs_v), z0_p / dg, x0_p / dg)
@@ -54,7 +54,7 @@ d_pick = np.array([x_s, z_s, px_s, pz_s, tf_s])
 # Startup values for the tomography
 xnow = 1600 / 1000
 znow = 1600 / 1000
-angle = 60
+angle = 20
 tmax2 = 0.3
 theta_now = np.pi * (180 - angle) / 180
 
@@ -119,7 +119,7 @@ for ik in range(1, 5):
           0.5 * alpha * ((pz_s - pzf) ** 2) * kte[3] + \
           0.5 * beta * ((tf_s - tf) ** 2) * kte[4]
 
-    dz0 = np.arange(-200, 201, 20) / 1000
+    dz0 = np.linspace(-0.1, 0.1, 21)
     Jnum_z = np.zeros_like(dz0)
     Japp_z = np.zeros_like(dz0)
     
