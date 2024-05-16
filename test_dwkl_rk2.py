@@ -58,6 +58,16 @@ angle = 60
 tmax2 = 0.4
 theta_now = np.pi * (180 - angle) / 180
 
+# # dg=200m => away from source
+# ll=5-1
+# kk=10-1
+
+# dg=200m => close to source
+ll=8-1
+kk=9-1
+
+coeffs_v[ll,kk] = coeffs_v[ll,kk] + 0.1
+
 v0_now = adj.interp2d_bsplines_core(adj.mirrorW2d(coeffs_v), znow / dg, xnow / dg)
 m0_now = np.array([xnow, znow, theta_now])
 r0_now = np.array([xnow, znow, np.sin(theta_now) / v0_now, np.cos(theta_now) / v0_now])
@@ -119,14 +129,6 @@ for ik in range(1, 5):
         plt.tight_layout()
         plt.gca().invert_yaxis()
         plt.show()
-    
-    # # dg=200m => away from source
-    # ll=5-1
-    # kk=10-1
-    
-    # dg=200m => close to source
-    ll=8-1
-    kk=9-1
     
     # Test dJdw
     G5   = dJdw[ll,kk]
