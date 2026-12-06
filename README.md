@@ -1,19 +1,17 @@
 # stomo-adjoint
 
+[![DOI](https://zenodo.org/badge/github/801599573.svg)](https://doi.org/10.5281/zenodo.24902731)
+
 **Adjoint-state gradient for 2D ray-based stereotomography — explicit implementation, verification tests and inversion examples.**
 
-This repository contains the Python code that accompanies the paper
-
-> T. Barros, R. Lopes and H. Chauris, *Adjoint-state gradient for ray-based stereotomography: explicit derivation, verified implementation and open-source code* (submitted to *Computers & Geosciences*).
-
-It computes the gradient of the stereotomographic misfit function with the adjoint-state method, with respect to **all** model parameters:
+This repository contains Python code that computes the gradient of the stereotomographic misfit function with the adjoint-state method, with respect to **all** model parameters:
 
 - the scatterer position $\mathbf{x}_0 = (x_0, z_0)$, shared by the source and receiver rays;
 - the take-off angles $\theta_0^{\mathrm{s}}$ and $\theta_0^{\mathrm{r}}$;
 - the one-way traveltimes $t_{\mathrm{s}}$ and $t_{\mathrm{r}}$;
 - the cubic B-spline coefficients $w_{kl}$ of the velocity model.
 
-Every expression of the paper is implemented explicitly and verified numerically. The verification scripts reproduce all figures and tables of the paper.
+Every expression is implemented explicitly and verified numerically (Taylor tests, finite differences and continuous vs. discrete adjoint).
 
 ---
 
@@ -24,7 +22,7 @@ Every expression of the paper is implemented explicitly and verified numerically
 3. [Repository structure](#repository-structure)
 4. [Verification tests](#verification-tests)
 5. [Inversion example](#inversion-example)
-6. [Reproducing the paper](#reproducing-the-paper)
+6. [Reproducing the figures](#reproducing-the-figures)
 7. [Using the library](#using-the-library)
 8. [Conventions](#conventions)
 9. [Citation](#citation)
@@ -71,9 +69,9 @@ All scripts save their figures as PNG files. Add `--show` to open them interacti
 | `test_taylor.py` | Quantitative verification of the single-ray gradient in a model with curvature. |
 | `test_two_rays.py` | Quantitative verification of the two-ray, $N$-event gradient. |
 | `test_dx0_rk2.py`, `test_dz0_rk2.py`, `test_dtheta0_rk2.py`, `test_dtf_rk2.py`, `test_dwkl_rk2.py` | Visual one-parameter tests (misfit curve vs. first-order prediction) for $x_0$, $z_0$, $\theta_0$, $t_{\mathrm{f}}$ and $w_{kl}$. |
-| `make_figures_visual.py` | Multi-panel figures of the visual tests (Figs. 3–4 of the paper). |
+| `make_figures_visual.py` | Multi-panel figures of the visual tests (visual tests). |
 | `example_inversion.py` | Synthetic two-ray stereotomographic inversion with L-BFGS-B. |
-| `compare_gn_lbfgs.py` | Supplementary material (not in the paper): Gauss–Newton with the sensitivity matrix vs. L-BFGS with the adjoint gradient. |
+| `compare_gn_lbfgs.py` | Supplementary example: Gauss–Newton with the sensitivity matrix vs. L-BFGS with the adjoint gradient. |
 
 ## Verification tests
 
@@ -118,16 +116,16 @@ python example_inversion.py --maxiter=100  # number of L-BFGS-B iterations (defa
 
 With the default settings, position residuals decrease from 51 m to 1.4 m, slope and traveltime residuals reach the noise level, and the RMS velocity error in the illuminated region decreases from 175 to 66 m/s.
 
-## Reproducing the paper
+## Reproducing the figures
 
-| Paper item | Script |
+| Result | Script |
 |---|---|
-| Figs. 3 and 4 (visual tests) | `python make_figures_visual.py` |
-| Fig. 5 and Table 1 (single-ray verification) | `python test_taylor.py --dt-study` |
-| Fig. 6 (two-ray verification) | `python test_two_rays.py` |
-| Fig. 7 and Table 2 (synthetic inversion) | `python example_inversion.py` |
+| Visual tests | `python make_figures_visual.py` |
+| Single-ray verification (Taylor test, time-step study) | `python test_taylor.py --dt-study` |
+| Two-ray verification | `python test_two_rays.py` |
+| Synthetic inversion | `python example_inversion.py` |
 
-Computing times quoted in the paper refer to this pure-Python implementation on a single CPU core.
+All scripts are pure Python and run on a single CPU core.
 
 ## Using the library
 
@@ -181,23 +179,22 @@ ev_grad, w_grad = st.unpack(grad, len(D), setup.shape)
 
 ## Citation
 
-If you use this code, please cite the paper (reference to be updated after publication):
+If you use this code, please cite the archived software:
 
 ```bibtex
-@article{barros_stereotomography_adjoint,
-  author  = {Barros, Tiago and Lopes, Renato and Chauris, Herv{\'e}},
-  title   = {Adjoint-state gradient for ray-based stereotomography: explicit derivation,
-             verified implementation and open-source code},
-  journal = {Computers \& Geosciences},
-  note    = {Submitted}
+@software{barros_stomo_adjoint,
+  author    = {Barros, Tiago},
+  title     = {stomo-adjoint: adjoint-state gradient for ray-based stereotomography},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.24902731},
+  url       = {https://doi.org/10.5281/zenodo.24902731}
 }
 ```
 
-An archived version of the code with a DOI will be available on Zenodo.
-
 ## License
 
-Copyright (c) 2026 Universidade Federal do Rio Grande do Norte (UFRN), Natal, Brazil.
+Copyright (c) 2026 ttlbarros.
 
 This software is distributed under the MIT License. See [LICENSE](./LICENSE) for details.
 
