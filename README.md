@@ -37,7 +37,7 @@ Every expression of the paper is implemented explicitly and verified numerically
 The code is pure Python and requires Python 3.8 or later.
 
 ```bash
-git clone https://github.com/<user>/stomo-adjoint.git
+git clone https://github.com/ttlbarros/stomo-adjoint.git
 cd stomo-adjoint
 pip install -r requirements.txt     # numpy, matplotlib, scipy
 ```
