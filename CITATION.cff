@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "stomo-adjoint: adjoint-state gradient for ray-based stereotomography"
+type: software
+authors:
+  - family-names: Barros
+    given-names: Tiago
+    orcid: "https://orcid.org/0000-0001-9665-2238"
+    affiliation: "Universidade Federal do Rio Grande do Norte"
+    email: tbarros@dca.ufrn.br
+version: v1.0.0
+date-released: 2026-12-06
+doi: 10.5281/zenodo.24902731
+repository-code: "https://github.com/ttlbarros/stomo-adjoint"
+license: MIT
+keywords:
+  - stereotomography
+  - adjoint-state method
+  - ray tracing
+  - seismic tomography
+  - gradient
+  - B-splines
