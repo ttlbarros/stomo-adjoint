@@ -75,6 +75,16 @@ r0_now = np.array([xnow, znow, np.sin(theta_now) / v0_now, np.cos(theta_now) / v
 # Ray tracing
 tray_rk2, rt_rk2, dray_rk2 = adj.ray_tracer_rk2_t(dt, tmax2, r0_now, xLim, zLim, coeffs_v, dg)
 
+#Auxiliary variables for evaluating the derivatives with respect to x0 and z0
+v0 = v0_now
+theta0 = theta_now
+vx0 = (1 / dg) * adj.interp2d_dx_bsplines_core(adj.mirrorW2d(coeffs_v), znow / dg, xnow / dg)
+vz0 = (1 / dg) * adj.interp2d_dz_bsplines_core(adj.mirrorW2d(coeffs_v), znow / dg, xnow / dg)
+
+# Analytical slowness at the initial position
+px0_ideal = np.sin(theta0) / v0
+pz0_ideal = np.cos(theta0) / v0
+
 # %% Adjoint state method
 alpha = 1e0
 beta = 1e0
@@ -92,12 +102,16 @@ for ik in range(1, 5):
     
     r_ad_rk2, tray_ad_rk2, v0_rk2 = adj.adjoint_state_solver_rk2_t(dt, rf, lambdaf_rk2, tf, xLim, zLim, coeffs_v, dg)
     
-    # Derivatives
+    # State variables at t=0
     mu1, mu2, mu3, mu4 = r_ad_rk2[-1, 4:]
     
-    dJdtheta0 = mu4 * r_ad_rk2[-1, 2] - mu3 * r_ad_rk2[-1, 3]
-    dJdx0 = -mu1
-    dJdz0 = -mu2
+    # Term for the derivative near to the source
+    A = (mu3 * np.sin(theta0) + mu4 * np.cos(theta0))
+    
+    #Derivatives
+    dJdtheta0 = mu4 * px0_ideal - mu3 * pz0_ideal
+    dJdx0 = -mu1 + (A / (v0 ** 2))*vx0
+    dJdz0 = -mu2 + (A / (v0 ** 2))*vz0
     
     dJdtf = (xf - x_s) * dray_rk2[0] + \
             (zf - z_s) * dray_rk2[1] + \
@@ -105,12 +119,16 @@ for ik in range(1, 5):
             alpha * (pzf - pz_s) * dray_rk2[3] + \
             beta * (tf - tf_s)
     
-    # Derivative of the Bsplines coefficients
-    x0_v = r_ad_rk2[-1, 0]
-    z0_v = r_ad_rk2[-1, 1]
-    v0_v = v0_rk2
+    # Derivative of the Bsplines coefficients (Eq. 53).
+    # Use the exact model values of x0, z0 and v0 (not the back-propagated ones).
+    # dJdw already includes the initial-condition term I0 = A B_k(x0) B_l(z0) / v0^2;
+    # I0 is also returned separately for inspection.
+    x0_v = xnow
+    z0_v = znow
+    v0_v = v0_now
     theta0_v = theta_now
-    dJdw, out_test = adj.derivative_bsplines_coeffs(r_ad_rk2, x, z, dg, mu3, mu4, x0_v, z0_v, theta0_v, v0_v, dt, coeffs_v)
+    dJdw, I0 = adj.derivative_bsplines_coeffs(r_ad_rk2, x, z, dg, mu3, mu4, x0_v, z0_v, theta0_v, v0_v, dt,
+                                              coeffs_v, tray=tray_ad_rk2)
     
     # Plotting
     if ik == 1:
@@ -146,8 +164,13 @@ for ik in range(1, 5):
     coeffs_v_ii = coeffs_v.copy()
     for ii in range(len(dwkl)):
         coeffs_v_ii[ll, kk] = coeffs_v[ll, kk] + dwkl[ii]
-        
-        tray_ii, rt_ii, _ = adj.ray_tracer_rk2_t(dt, tmax2, r0_now, xLim, zLim, coeffs_v_ii, dg)
+
+        # The initial slowness depends on v(x0), which changes with w_kl.
+        # (Keeping v0 fixed here verifies a different problem and hides I0.)
+        v0_ii = adj.interp2d_bsplines_core(adj.mirrorW2d(coeffs_v_ii), znow / dg, xnow / dg)
+        r0_ii = np.array([xnow, znow, np.sin(theta_now) / v0_ii, np.cos(theta_now) / v0_ii])
+
+        tray_ii, rt_ii, _ = adj.ray_tracer_rk2_t(dt, tmax2, r0_ii, xLim, zLim, coeffs_v_ii, dg)
         xf_k, zf_k, pxf_k, pzf_k = rt_ii[-1]
         tf_k = tray_ii[-1]
     

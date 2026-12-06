@@ -65,6 +65,16 @@ r0_now = np.array([xnow, znow, np.sin(theta_now) / v0_now, np.cos(theta_now) / v
 # Ray tracing
 tray_rk2, rt_rk2, dray_rk2 = adj.ray_tracer_rk2_t(dt, tmax2, r0_now, xLim, zLim, coeffs_v, dg)
 
+#Auxiliary variables for evaluating the derivatives with respect to x0 and z0
+v0 = v0_now
+theta0 = theta_now
+vx0 = (1 / dg) * adj.interp2d_dx_bsplines_core(adj.mirrorW2d(coeffs_v), znow / dg, xnow / dg)
+vz0 = (1 / dg) * adj.interp2d_dz_bsplines_core(adj.mirrorW2d(coeffs_v), znow / dg, xnow / dg)
+
+# Analytical slowness at the initial position
+px0_ideal = np.sin(theta0) / v0
+pz0_ideal = np.cos(theta0) / v0
+
 # %% Adjoint state method
 alpha = 1e0
 beta = 1e0
@@ -80,12 +90,16 @@ for ik in range(1, 6):
 
     r_ad_rk2, tray_ad_rk2, _ = adj.adjoint_state_solver_rk2_t(dt, rf, lambdaf_rk2, tf, xLim, zLim, coeffs_v, dg)
 
-    # Derivatives
+    # State variables at t=0
     mu1, mu2, mu3, mu4 = r_ad_rk2[-1, 4:]
 
-    dJdtheta0 = mu4 * r_ad_rk2[-1, 2] - mu3 * r_ad_rk2[-1, 3]
-    dJdx0 = -mu1
-    dJdz0 = -mu2
+    # Term for the derivative near to the source
+    A = (mu3 * np.sin(theta0) + mu4 * np.cos(theta0))
+     
+    #Derivatives
+    dJdtheta0 = mu4 * px0_ideal - mu3 * pz0_ideal
+    dJdx0 = -mu1 + (A / (v0 ** 2))*vx0
+    dJdz0 = -mu2 + (A / (v0 ** 2))*vz0
 
     dJdtf = (xf - x_s) * dray_rk2[0] * kte[0] + \
             (zf - z_s) * dray_rk2[1] * kte[1] + \
@@ -144,9 +158,9 @@ for ik in range(1, 6):
     str_cost = {1: 'x', 2: 'z', 3: 'px', 4: 'pz', 5: 'tf'}[ik]
     plt.figure(2,figsize=(10, 8))
     plt.subplot(3, 2, ik)
-    plt.plot(dt_max, Jnum_tf, linewidth=2, label=f'$J_{ik}$($t_{{max}} + \delta t_{{max}}$)')
-    plt.plot(dt_max, Japp_tf, 'r', linewidth=2, label=f'$J_{ik}$($t_{{max}}$) + $ G_4 \delta t_{{max}}$')
-    plt.xlabel('$\delta t_{max}$')
+    plt.plot(dt_max, Jnum_tf, linewidth=2, label=fr'$J_{ik}$($t_{{max}} + \delta t_{{max}}$)')
+    plt.plot(dt_max, Japp_tf, 'r', linewidth=2, label=fr'$J_{ik}$($t_{{max}}$) + $ G_4 \delta t_{{max}}$')
+    plt.xlabel(r'$\delta t_{max}$')
     plt.ylabel('Cost function')
     plt.title(f'Cost function {str_cost}')
     plt.legend()

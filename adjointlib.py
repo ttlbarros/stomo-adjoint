@@ -1,137 +1,104 @@
 import numpy as np
-# import pdb
 
+
+# ---------------------------------------------------------------------------
+# Time grid
+# ---------------------------------------------------------------------------
+def time_grid(dt, tmax):
+    """Uniform grid with step dt plus one final (shorter) step so that the
+    last node is exactly tmax.
+
+    The previous implementation used np.linspace(0, tmax, ceil(tmax/dt)+1),
+    which silently changes the step size whenever tmax changes (e.g. tmax=0.3
+    gives dt=1e-3 but tmax=0.30001 gives dt=9.967e-4). That makes the
+    discrete misfit a non-smooth function of tmax and spoils finite-difference
+    checks with small perturbations. Here dt is kept fixed.
+    """
+    n = int(np.floor(tmax / dt + 1e-9))
+    t = dt * np.arange(n + 1)
+    if tmax - t[-1] > 1e-12 * max(1.0, tmax):
+        t = np.append(t, tmax)
+    else:
+        t[-1] = tmax
+    return t
+
+
+def _clamp(xt, zt, xlim1, xlim2, zlim1, zlim2):
+    return min(max(xt, xlim1), xlim2), min(max(zt, zlim1), zlim2)
+
+
+def _ray_rhs(y, coeffs_mirror, dg, lims):
+    xt, zt = _clamp(y[0], y[1], *lims)
+    v, vx, vz, _, _, _ = defvel(coeffs_mirror, xt, zt, dg)
+    return np.array([(v ** 2) * y[2], (v ** 2) * y[3], -vx / v, -vz / v])
+
+
+def _ray_adjoint_rhs(y, coeffs_mirror, dg, lims):
+    """Right-hand side of the joint (state, adjoint) system, Eqs. 32 and 46-49."""
+    xt, zt = _clamp(y[0], y[1], *lims)
+    v, vx, vz, vxx, vzz, vxz = defvel(coeffs_mirror, xt, zt, dg)
+    px, pz, l1, l2, l3, l4 = y[2], y[3], y[4], y[5], y[6], y[7]
+    dl1 = -l1 * px * 2 * v * vx - l2 * pz * 2 * v * vx \
+          + l3 * (vxx / v - vx * vx / v ** 2) + l4 * (vxz / v - vx * vz / v ** 2)
+    dl2 = -l1 * px * 2 * v * vz - l2 * pz * 2 * v * vz \
+          + l3 * (vxz / v - vx * vz / v ** 2) + l4 * (vzz / v - vz * vz / v ** 2)
+    dl3 = -l1 * v ** 2
+    dl4 = -l2 * v ** 2
+    return np.array([(v ** 2) * px, (v ** 2) * pz, -vx / v, -vz / v, dl1, dl2, dl3, dl4])
+
+
+# ---------------------------------------------------------------------------
+# Forward ray tracing (RK2, midpoint)
+# ---------------------------------------------------------------------------
 def ray_tracer_rk2_t(dt, tmax, r0, xLim, zLim, coeffs_v, dg):
-    num_points = np.ceil(tmax / dt) + 1
-    tray = np.linspace(0, tmax, int(num_points))
-    
-    # pdb.set_trace()
-    
-    if tray[-1] != tmax:
-        tray = np.append(tray, tmax)
+    tray = time_grid(dt, tmax)
     nt = len(tray)
-
     rt = np.zeros((nt, 4))
     rt[0] = r0
-
     coeffs_mirror = mirrorW2d(coeffs_v)
-
-    xlim1, xlim2 = xLim[0], xLim[-1]
-    zlim1, zlim2 = zLim[0], zLim[-1]
+    lims = (xLim[0], xLim[-1], zLim[0], zLim[-1])
 
     for ii in range(1, nt):
-        # k1
-        xt, zt = rt[ii - 1, 0], rt[ii - 1, 1]
-        xt = max(xt, xlim1)
-        xt = min(xt, xlim2)
-        zt = max(zt, zlim1)
-        zt = min(zt, zlim2)
-
-        v, vx, vz, _, _, _ = defvel(coeffs_mirror, xt, zt, dg)
-        k1 = dt * np.asarray( [(v ** 2) * rt[ii - 1, 2], (v ** 2) * rt[ii - 1, 3], -(1 / v) * vx, -(1 / v) * vz] )
-
-        # k2
-        rk = rt[ii - 1] + 0.5 * k1
-
-        xt, zt = rk[0], rk[1]
-        xt = max(xt, xlim1)
-        xt = min(xt, xlim2)
-        zt = max(zt, zlim1)
-        zt = min(zt, zlim2)
-
-        v, vx, vz, _, _, _ = defvel(coeffs_mirror, xt, zt, dg)
-        k2 = dt * np.asarray( [(v ** 2) * rk[2], (v ** 2) * rk[3], -(1 / v) * vx, -(1 / v) * vz] )
-
-        # solve ray
+        h = tray[ii] - tray[ii - 1]
+        k1 = h * _ray_rhs(rt[ii - 1], coeffs_mirror, dg, lims)
+        k2 = h * _ray_rhs(rt[ii - 1] + 0.5 * k1, coeffs_mirror, dg, lims)
         rt[ii] = rt[ii - 1] + k2
 
-    # determine derivatives at tf
-    xt, zt = rt[-1, 0], rt[-1, 1]
-    xt = max(xt, xlim1)
-    xt = min(xt, xlim2)
-    zt = max(zt, zlim1)
-    zt = min(zt, zlim2)
-
-    v, vx, vz, _, _, _ = defvel(coeffs_mirror, xt, zt, dg)
-    dray = np.array([(v ** 2) * rt[-1, 2], (v ** 2) * rt[-1, 3], -(1 / v) * vx, -(1 / v) * vz])
-    
+    # time derivative of the state at tf (used in dJ/dtf, Eq. 55)
+    dray = _ray_rhs(rt[-1], coeffs_mirror, dg, lims)
     return tray, rt, dray
 
+
+# ---------------------------------------------------------------------------
+# Backward adjoint integration (RK2, midpoint)
+# ---------------------------------------------------------------------------
 def adjoint_state_solver_rk2_t(dt, rf, lambdaf, tf, xLim, zLim, coeffs_v, dg):
-    rf = np.array(rf)
-    lambdaf = np.array(lambdaf)
+    """Integrates state and adjoint jointly from t=tf back to t=0.
 
-    num_points = np.ceil(tf / dt) + 1
-    tray = np.linspace(0, tf, int(num_points))
-    if tray[-1] != tf:
-        tray = np.append(tray, tf)
-    tray = tray[::-1]
+    Returns
+    -------
+    rt   : (nt, 8) array [x, z, px, pz, l1, l2, l3, l4], ordered from tf to 0
+    tray : times, ordered from tf to 0 (same nodes as the forward grid)
+    v0   : velocity at the back-propagated position x(0)
+    """
+    tray = time_grid(dt, tf)[::-1]
     nt = len(tray)
-
     rt = np.zeros((nt, 8))
-    rt[0] = np.concatenate([rf, lambdaf])
-
-    xlim1, xlim2 = xLim[0], xLim[-1]
-    zlim1, zlim2 = zLim[0], zLim[-1]
-
+    rt[0] = np.concatenate([np.asarray(rf, float), np.asarray(lambdaf, float)])
     coeffs_mirror = mirrorW2d(coeffs_v)
-
-    dt = -dt
+    lims = (xLim[0], xLim[-1], zLim[0], zLim[-1])
 
     for ii in range(1, nt):
-        # k1
-        rk = rt[ii - 1]
-        xt, zt = rk[0], rk[1]
-        xt = max(xt, xlim1)
-        xt = min(xt, xlim2)
-        zt = max(zt, zlim1)
-        zt = min(zt, zlim2)
-
-        v, vx, vz, vxx, vzz, vxz = defvel(coeffs_mirror, xt, zt, dg)
-        x = (v ** 2) * rk[2]
-        z = (v ** 2) * rk[3]
-        px = -(1 / v) * vx
-        pz = -(1 / v) * vz
-        lambda1 = -rk[4] * rk[2] * 2 * v * vx - rk[5] * rk[3] * 2 * v * vx \
-                  + rk[6] * ((1 / v) * vxx - (1 / (v ** 2)) * vx * vx) \
-                  + rk[7] * ((1 / v) * vxz - (1 / (v ** 2)) * vx * vz)
-        lambda2 = -rk[4] * rk[2] * 2 * v * vz - rk[5] * rk[3] * 2 * v * vz \
-                  + rk[6] * ((1 / v) * vxz - (1 / (v ** 2)) * vx * vz) \
-                  + rk[7] * ((1 / v) * vzz - (1 / (v ** 2)) * vz * vz)
-        lambda3 = -rk[4] * (v ** 2)
-        lambda4 = -rk[5] * (v ** 2)
-        k1 = dt *  np.asarray( [x, z, px, pz, lambda1, lambda2, lambda3, lambda4] )
-
-        # k2
-        rk = rt[ii - 1] + 0.5 * k1
-        xt, zt = rk[0], rk[1]
-        xt = max(xt, xlim1)
-        xt = min(xt, xlim2)
-        zt = max(zt, zlim1)
-        zt = min(zt, zlim2)
-
-        v, vx, vz, vxx, vzz, vxz = defvel(coeffs_mirror, xt, zt, dg)
-        x = (v ** 2) * rk[2]
-        z = (v ** 2) * rk[3]
-        px = -(1 / v) * vx
-        pz = -(1 / v) * vz
-        lambda1 = -rk[4] * rk[2] * 2 * v * vx - rk[5] * rk[3] * 2 * v * vx \
-                  + rk[6] * ((1 / v) * vxx - (1 / (v ** 2)) * vx * vx) \
-                  + rk[7] * ((1 / v) * vxz - (1 / (v ** 2)) * vx * vz)
-        lambda2 = -rk[4] * rk[2] * 2 * v * vz - rk[5] * rk[3] * 2 * v * vz \
-                  + rk[6] * ((1 / v) * vxz - (1 / (v ** 2)) * vx * vz) \
-                  + rk[7] * ((1 / v) * vzz - (1 / (v ** 2)) * vz * vz)
-        lambda3 = -rk[4] * (v ** 2)
-        lambda4 = -rk[5] * (v ** 2)
-        k2 = dt *  np.asarray( [x, z, px, pz, lambda1, lambda2, lambda3, lambda4] )
-
-        # solve
+        h = tray[ii] - tray[ii - 1]          # negative step
+        k1 = h * _ray_adjoint_rhs(rt[ii - 1], coeffs_mirror, dg, lims)
+        k2 = h * _ray_adjoint_rhs(rt[ii - 1] + 0.5 * k1, coeffs_mirror, dg, lims)
         rt[ii] = rt[ii - 1] + k2
 
-    # determine v
-    v0 = v
-
+    # Previously v0 was the velocity at the last RK2 midpoint, not at x(0).
+    xt, zt = _clamp(rt[-1, 0], rt[-1, 1], *lims)
+    v0 = defvel(coeffs_mirror, xt, zt, dg)[0]
     return rt, tray, v0
+
 
 def mirrorW2d(s):
     N, M = s.shape
@@ -399,7 +366,8 @@ def interp2d_dxdz_bsplines_core(coeffs_mirror, row, col):
     )
     return interp_value
 
-def defvel(coeffs_mirror, xtau, ztau, dg):
+def defvel_reference(coeffs_mirror, xtau, ztau, dg):
+    """Original (scalar) implementation, kept for testing defvel."""
     v = interp2d_bsplines_core(coeffs_mirror, ztau / dg, xtau / dg)
     vx = (1 / dg) * interp2d_dx_bsplines_core(coeffs_mirror, ztau / dg, xtau / dg)
     vz = (1 / dg) * interp2d_dz_bsplines_core(coeffs_mirror, ztau / dg, xtau / dg)
@@ -408,69 +376,224 @@ def defvel(coeffs_mirror, xtau, ztau, dg):
     vxz = (1 / dg) * (1 / dg) * interp2d_dxdz_bsplines_core(coeffs_mirror, ztau / dg, xtau / dg)
     return v, vx, vz, vxx, vzz, vxz
 
-def derivative_bsplines_coeffs(rt, xi, zj, dg, mu3, mu4, x0, z0, theta0, v0, dt, coeffs_v):
-    x_t = rt[::-1, 0]
-    z_t = rt[::-1, 1]
-    px_t = rt[::-1, 2]
-    pz_t = rt[::-1, 3]
-    lambda1_t = rt[::-1, 4]
-    lambda2_t = rt[::-1, 5]
-    lambda3_t = rt[::-1, 6]
-    lambda4_t = rt[::-1, 7]
 
-    x_w = xi
-    z_w = zj
+def _d2bspline_vec(x):
+    a = np.abs(x)
+    return np.where(a < 1, 3 * a - 2, np.where(a < 2, 2 - a, 0.0))
 
-    len_x = len(x_w)
-    len_z = len(z_w)
-    len_ray = len(x_t)
-    dJdw = np.zeros((len_z, len_x))
-    out_test = np.zeros((len_z, len_x))
 
-    # Term for the derivative near to the source
-    A = (mu3 * np.sin(theta0) + mu4 * np.cos(theta0)) * (1 / (v0 ** 2))
+def _bw(t):
+    """Cubic B-spline weights (and 1st/2nd derivatives) of the 4-point stencil
+    at fractional position t in [0,1); equal to bspline(t+1), bspline(t),
+    bspline(t-1), bspline(t-2) and the corresponding derivatives."""
+    t2 = t * t
+    t3 = t2 * t
+    u = 1.0 - t
+    w = ((u * u * u) / 6.0, (3 * t3 - 6 * t2 + 4) / 6.0,
+         (-3 * t3 + 3 * t2 + 3 * t + 1) / 6.0, t3 / 6.0)
+    d = (-0.5 * u * u, 1.5 * t2 - 2 * t, -1.5 * t2 + t + 0.5, 0.5 * t2)
+    s2 = (u, 3 * t - 2, 1 - 3 * t, t)
+    return w, d, s2
 
-    # determine outputs v, vx, and vz
+
+def defvel(coeffs_mirror, xtau, ztau, dg):
+    """v and its first and second derivatives at (xtau, ztau).
+
+    Same result as defvel_reference (same mirrored coefficients and 4x4
+    stencil) using closed-form B-spline weights and scalar arithmetic,
+    which is several times faster in pure Python.
+    """
+    row, col = ztau / dg, xtau / dg
+    k, l = int(row), int(col)
+    wz, dz, sz = _bw(row - k)
+    wx, dx, sx = _bw(col - l)
+    C = coeffs_mirror[k:k + 4, l:l + 4].tolist()
+    v = vx = vz = vxx = vzz = vxz = 0.0
+    for i in range(4):
+        Ci = C[i]
+        a0 = Ci[0] * wx[0] + Ci[1] * wx[1] + Ci[2] * wx[2] + Ci[3] * wx[3]
+        a1 = Ci[0] * dx[0] + Ci[1] * dx[1] + Ci[2] * dx[2] + Ci[3] * dx[3]
+        a2 = Ci[0] * sx[0] + Ci[1] * sx[1] + Ci[2] * sx[2] + Ci[3] * sx[3]
+        v += wz[i] * a0
+        vx += wz[i] * a1
+        vxx += wz[i] * a2
+        vz += dz[i] * a0
+        vxz += dz[i] * a1
+        vzz += sz[i] * a0
+    idg = 1.0 / dg
+    return v, vx * idg, vz * idg, vxx * idg * idg, vzz * idg * idg, vxz * idg * idg
+
+
+def _bspline_vec(x):
+    a = np.abs(x)
+    return np.where(a < 1, 2 / 3 - a ** 2 + a ** 3 / 2,
+                    np.where(a < 2, (2 - a) ** 3 / 6, 0.0))
+
+
+def _d1bspline_vec(x):
+    a = np.abs(x)
+    return np.where(a < 1, 0.5 * x * (3 * a - 4),
+                    np.where(a < 2, -np.sign(x) * (2 - a) ** 2 / 2, 0.0))
+
+
+def trapezoid_weights(t):
+    """Quadrature weights of the trapezoidal rule on a (possibly non-uniform) grid."""
+    t = np.asarray(t, float)
+    h = np.abs(np.diff(t))
+    w = np.zeros_like(t)
+    w[:-1] += 0.5 * h
+    w[1:] += 0.5 * h
+    return w
+
+
+def derivative_bsplines_coeffs(rt, xi, zj, dg, mu3, mu4, x0, z0, theta0, v0, dt,
+                               coeffs_v, tray=None):
+    """Gradient of the single-ray misfit w.r.t. all B-spline coefficients (Eq. 53).
+
+    Parameters
+    ----------
+    rt    : output of adjoint_state_solver_rk2_t (ordered from tf to 0)
+    xi,zj : node coordinates of the coefficient grid
+    x0,z0,theta0,v0 : ray origin, take-off angle and v(x0) of the current model
+                       (use the exact model values, not back-propagated ones)
+    tray  : times returned by adjoint_state_solver_rk2_t. If None, a uniform
+            grid with step dt is assumed.
+
+    Returns
+    -------
+    dJdw : (len(zj), len(xi)) full gradient  I1+I2+I3+I4+I0
+    I0   : (len(zj), len(xi)) contribution of the initial condition
+           p(0) = (sin th0, cos th0)/v(x0), i.e. A B_k(x0) B_l(z0) / v0^2.
+
+    Changes w.r.t. the original version
+    -----------------------------------
+    * I0 is now included in dJdw (it was returned separately and not used).
+    * Trapezoidal quadrature on the actual time nodes (was a rectangle sum
+      including both end points).
+    * Vectorised; same coefficient indexing as before.
+    """
+    rt = rt[::-1]
+    if tray is None:
+        tray = dt * np.arange(len(rt))
+    else:
+        tray = np.asarray(tray)[::-1]
+    wq = trapezoid_weights(tray)
+
+    x_t, z_t, px_t, pz_t = rt[:, 0], rt[:, 1], rt[:, 2], rt[:, 3]
+    l1, l2, l3, l4 = rt[:, 4], rt[:, 5], rt[:, 6], rt[:, 7]
+
     coeffs_mirror = mirrorW2d(coeffs_v)
-    v_t = np.zeros(len_ray)
-    vx_t = np.zeros(len_ray)
-    vz_t = np.zeros(len_ray)
-    for ii in range(len_ray):
-        xt = x_t[ii]
-        zt = z_t[ii]
-        v_t[ii], vx_t[ii], vz_t[ii], _, _, _ = defvel(coeffs_mirror, xt, zt, dg)
+    vel = np.array([defvel(coeffs_mirror, x_t[i], z_t[i], dg)[:3] for i in range(len(x_t))])
+    v_t, vx_t, vz_t = vel[:, 0], vel[:, 1], vel[:, 2]
 
-    for kk in range(len_x):
-        xk = x_w[kk]
-        for ll in range(len_z):
-            zl = z_w[ll]
+    ax = (x_t[None, :] - np.asarray(xi)[:, None]) / dg      # (Nx, Nt)
+    az = (z_t[None, :] - np.asarray(zj)[:, None]) / dg      # (Nz, Nt)
+    Bk, dBk = _bspline_vec(ax), _d1bspline_vec(ax) / dg
+    Bl, dBl = _bspline_vec(az), _d1bspline_vec(az) / dg
 
-            I1 = 0
-            I2 = 0
-            I3 = 0
-            I4 = 0
-            for ii in range(len_ray):
-                arg_k = (x_t[ii] - xk) / dg
-                Bk = bspline(arg_k)
-                d1Bk = d1bspline(arg_k) / dg
+    # integrand pieces multiplying Bk*Bl, dBk*Bl and Bk*dBl
+    c_BB = wq * (-2 * l1 * px_t * v_t - 2 * l2 * pz_t * v_t
+                 - l3 * vx_t / v_t ** 2 - l4 * vz_t / v_t ** 2)
+    c_dBkB = wq * l3 / v_t
+    c_BdBl = wq * l4 / v_t
 
-                arg_l = (z_t[ii] - zl) / dg
-                Bl = bspline(arg_l)
-                d1Bl = d1bspline(arg_l) / dg
+    Isum = (np.einsum('lt,kt,t->lk', Bl, Bk, c_BB)
+            + np.einsum('lt,kt,t->lk', Bl, dBk, c_dBkB)
+            + np.einsum('lt,kt,t->lk', dBl, Bk, c_BdBl))
 
-                I1 += dt * 2 * (lambda1_t[ii] * px_t[ii] * v_t[ii] * Bk * Bl)
-                I2 += dt * 2 * (lambda2_t[ii] * pz_t[ii] * v_t[ii] * Bk * Bl)
-                I3 += dt * lambda3_t[ii] * ((1 / v_t[ii]) * d1Bk * Bl - (1 / (v_t[ii] ** 2)) * vx_t[ii] * Bk * Bl)
-                I4 += dt * lambda4_t[ii] * ((1 / v_t[ii]) * Bk * d1Bl - (1 / (v_t[ii] ** 2)) * vz_t[ii] * Bk * Bl)
+    A = (mu3 * np.sin(theta0) + mu4 * np.cos(theta0)) / v0 ** 2
+    I0 = A * np.outer(_bspline_vec((z0 - np.asarray(zj)) / dg),
+                      _bspline_vec((x0 - np.asarray(xi)) / dg))
 
-            Isum = -I1 - I2 + I3 + I4
+    return Isum + I0, I0
 
-            B0k = bspline((x0 - xk) / dg)
-            B0l = bspline((z0 - zl) / dg)
-            I0 = A * B0k * B0l
 
-            dJdw[ll, kk] = Isum
-            out_test[ll, kk] = I0
+# ---------------------------------------------------------------------------
+# Single-ray misfit and full gradient (convenience wrappers used by tests)
+# ---------------------------------------------------------------------------
+def initial_state(x0, z0, theta0, coeffs_v, dg):
+    """p(0) = (sin th0, cos th0)/v(x0). Convention: theta0 measured from the
+    +z axis (z pointing down); theta0 > 90 deg gives up-going rays."""
+    v0 = interp2d_bsplines_core(mirrorW2d(coeffs_v), z0 / dg, x0 / dg)
+    return np.array([x0, z0, np.sin(theta0) / v0, np.cos(theta0) / v0]), v0
 
-    return dJdw, out_test
 
+def single_ray_misfit(m, d, coeffs_v, grid, weights=(1, 1, 1, 1, 1)):
+    """m = (x0, z0, theta0, tf), d = (x*, z*, px*, pz*, tf*), weights = C1..C5."""
+    x0, z0, th, tf = m
+    dt, dg, xLim, zLim = grid
+    r0, _ = initial_state(x0, z0, th, coeffs_v, dg)
+    _, rt, _ = ray_tracer_rk2_t(dt, tf, r0, xLim, zLim, coeffs_v, dg)
+    res = np.r_[rt[-1] - np.asarray(d[:4]), tf - d[4]]
+    return 0.5 * np.sum(np.asarray(weights) * res ** 2)
+
+
+def single_ray_gradient(m, d, coeffs_v, grid, xi, zj, weights=(1, 1, 1, 1, 1)):
+    """Adjoint-state gradient of single_ray_misfit.
+
+    Returns (J, g_ray, g_w) with g_ray = dJ/d(x0, z0, theta0, tf) and
+    g_w = dJ/dw (same shape as coeffs_v).
+    """
+    x0, z0, th, tf = m
+    dt, dg, xLim, zLim = grid
+    C = np.asarray(weights, float)
+    r0, v0 = initial_state(x0, z0, th, coeffs_v, dg)
+    tray, rt, dray = ray_tracer_rk2_t(dt, tf, r0, xLim, zLim, coeffs_v, dg)
+    rf = rt[-1]
+    res = rf - np.asarray(d[:4])
+    J = 0.5 * np.sum(C[:4] * res ** 2) + 0.5 * C[4] * (tf - d[4]) ** 2
+
+    lamf = -C[:4] * res                                         # Eqs. 46-49 at tf
+    rad, tad, _ = adjoint_state_solver_rk2_t(dt, rf, lamf, tf, xLim, zLim, coeffs_v, dg)
+    mu1, mu2, mu3, mu4 = rad[-1, 4:]
+
+    cm = mirrorW2d(coeffs_v)
+    vx0 = interp2d_dx_bsplines_core(cm, z0 / dg, x0 / dg) / dg
+    vz0 = interp2d_dz_bsplines_core(cm, z0 / dg, x0 / dg) / dg
+    A = mu3 * np.sin(th) + mu4 * np.cos(th)
+    g_ray = np.array([
+        -mu1 + A / v0 ** 2 * vx0,                               # Eq. 38
+        -mu2 + A / v0 ** 2 * vz0,                               # Eq. 39
+        mu4 * np.sin(th) / v0 - mu3 * np.cos(th) / v0,          # Eq. 37
+        np.sum(C[:4] * res * dray) + C[4] * (tf - d[4]),        # Eq. 55
+    ])
+    g_w, _ = derivative_bsplines_coeffs(rad, xi, zj, dg, mu3, mu4, x0, z0, th, v0,
+                                        dt, coeffs_v, tray=tad)
+    return J, g_ray, g_w
+
+
+def single_ray_residual_jacobian(m, d, coeffs_v, grid, xi, zj, comps=(0, 1, 2)):
+    """Fréchet derivatives of the end-point residuals of one ray.
+
+    For each component i in comps (0: x, 1: z, 2: px, 3: pz), returns the
+    derivatives of r_i = y_i(tf) - d_i with respect to (x0, z0, theta0, tf)
+    and to all B-spline coefficients. Each row is obtained with one backward
+    adjoint integration with terminal condition lambda(tf) = -e_i, i.e. it is
+    the gradient of r_i computed with the same expressions as the misfit
+    gradient (Eqs. 37-39, 53, 55). This is equivalent to the classical
+    paraxial computation of one row of the sensitivity matrix.
+
+    Returns res (len(comps),), J_ray (len(comps), 4), J_w (len(comps), Nz, Nx)
+    """
+    x0, z0, th, tf = m
+    dt, dg, xLim, zLim = grid
+    r0, v0 = initial_state(x0, z0, th, coeffs_v, dg)
+    tray, rt, dray = ray_tracer_rk2_t(dt, tf, r0, xLim, zLim, coeffs_v, dg)
+    rf = rt[-1]
+    cm = mirrorW2d(coeffs_v)
+    vx0 = interp2d_dx_bsplines_core(cm, z0 / dg, x0 / dg) / dg
+    vz0 = interp2d_dz_bsplines_core(cm, z0 / dg, x0 / dg) / dg
+    res = np.array([rf[i] - d[i] for i in comps])
+    J_ray = np.zeros((len(comps), 4))
+    J_w = np.zeros((len(comps), len(zj), len(xi)))
+    for a, i in enumerate(comps):
+        lamf = np.zeros(4)
+        lamf[i] = -1.0
+        rad, tad, _ = adjoint_state_solver_rk2_t(dt, rf, lamf, tf, xLim, zLim, coeffs_v, dg)
+        mu1, mu2, mu3, mu4 = rad[-1, 4:]
+        A = mu3 * np.sin(th) + mu4 * np.cos(th)
+        J_ray[a] = [-mu1 + A / v0 ** 2 * vx0, -mu2 + A / v0 ** 2 * vz0,
+                    mu4 * np.sin(th) / v0 - mu3 * np.cos(th) / v0, dray[i]]
+        J_w[a], _ = derivative_bsplines_coeffs(rad, xi, zj, dg, mu3, mu4, x0, z0, th, v0,
+                                               dt, coeffs_v, tray=tad)
+    return res, J_ray, J_w
