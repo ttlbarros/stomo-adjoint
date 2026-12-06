@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+taylor_test.png
+taylor_two_rays.png
+inversion_*.png
+inversion_*.npz
+inv*.log
+compare_*.log
+compare_gn_lbfgs.png
+compare_gn_lbfgs.npz
+fig_visual_*.png
