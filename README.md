@@ -49,6 +49,7 @@ Run the main verification tests (each takes a few seconds and exits with code 0 
 ```bash
 python test_taylor.py       # single ray, model with curvature
 python test_two_rays.py     # two rays per event, N events, with regularisation
+python test_boundary_coeffs.py  # every velocity coefficient, including the boundary ones
 ```
 
 Run a short synthetic inversion:
@@ -68,6 +69,7 @@ All scripts save their figures as PNG files. Add `--show` to open them interacti
 | `synthetic_problem.py` | Synthetic problem (models, events, picking noise, initial model) shared by the inversion scripts. |
 | `test_taylor.py` | Quantitative verification of the single-ray gradient in a model with curvature. |
 | `test_two_rays.py` | Quantitative verification of the two-ray, $N$-event gradient. |
+| `test_boundary_coeffs.py` | Finite-difference check of the gradient with respect to every velocity coefficient, including those at the grid boundary (mirrored ghost nodes). |
 | `test_dx0_rk2.py`, `test_dz0_rk2.py`, `test_dtheta0_rk2.py`, `test_dtf_rk2.py`, `test_dwkl_rk2.py` | Visual one-parameter tests (misfit curve vs. first-order prediction) for $x_0$, $z_0$, $\theta_0$, $t_{\mathrm{f}}$ and $w_{kl}$. |
 | `make_figures_visual.py` | Multi-panel figures of the visual tests (visual tests). |
 | `example_inversion.py` | Synthetic two-ray stereotomographic inversion with L-BFGS-B. |
@@ -97,6 +99,14 @@ Three events, each with a source ray and a receiver ray starting at a common sca
 
 ```bash
 python test_two_rays.py             # saves taylor_two_rays.png
+```
+
+### `test_boundary_coeffs.py` — all velocity coefficients
+
+The velocity is evaluated with mirrored B-spline coefficients: the ghost nodes outside the grid repeat the second and second-to-last rows and columns, so the derivative with respect to those coefficients has two contributions. Since every ray ends at the surface, the first rows are always involved. This script checks the gradient with respect to every non-negligible coefficient against finite differences (about 1 min).
+
+```bash
+python test_boundary_coeffs.py
 ```
 
 ### Visual tests

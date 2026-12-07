@@ -436,6 +436,26 @@ def _d1bspline_vec(x):
                     np.where(a < 2, -np.sign(x) * (2 - a) ** 2 / 2, 0.0))
 
 
+def _folded_basis(u, nodes, dg):
+    """B-spline basis (and derivative) of each coefficient, evaluated at u.
+
+    mirrorW2d extends the coefficient grid with a ghost node on each side:
+    the node at nodes[0] - dg holds the coefficient of nodes[1], and the node
+    at nodes[-1] + dg holds that of nodes[-2] (the next ghost is zero). The
+    velocity therefore depends on these coefficients through two basis
+    functions, and the derivative with respect to them must include both
+    (adjoint of the mirroring). Returns arrays of shape (len(nodes), len(u)).
+    """
+    nodes = np.asarray(nodes, float)
+    a = (np.asarray(u, float)[None, :] - nodes[:, None]) / dg
+    B, dB = _bspline_vec(a), _d1bspline_vec(a) / dg
+    for ghost, j in [(nodes[0] - dg, 1), (nodes[-1] + dg, len(nodes) - 2)]:
+        ag = (np.asarray(u, float) - ghost) / dg
+        B[j] += _bspline_vec(ag)
+        dB[j] += _d1bspline_vec(ag) / dg
+    return B, dB
+
+
 def trapezoid_weights(t):
     """Quadrature weights of the trapezoidal rule on a (possibly non-uniform) grid."""
     t = np.asarray(t, float)
@@ -486,10 +506,8 @@ def derivative_bsplines_coeffs(rt, xi, zj, dg, mu3, mu4, x0, z0, theta0, v0, dt,
     vel = np.array([defvel(coeffs_mirror, x_t[i], z_t[i], dg)[:3] for i in range(len(x_t))])
     v_t, vx_t, vz_t = vel[:, 0], vel[:, 1], vel[:, 2]
 
-    ax = (x_t[None, :] - np.asarray(xi)[:, None]) / dg      # (Nx, Nt)
-    az = (z_t[None, :] - np.asarray(zj)[:, None]) / dg      # (Nz, Nt)
-    Bk, dBk = _bspline_vec(ax), _d1bspline_vec(ax) / dg
-    Bl, dBl = _bspline_vec(az), _d1bspline_vec(az) / dg
+    Bk, dBk = _folded_basis(x_t, xi, dg)                    # (Nx, Nt)
+    Bl, dBl = _folded_basis(z_t, zj, dg)                    # (Nz, Nt)
 
     # integrand pieces multiplying Bk*Bl, dBk*Bl and Bk*dBl
     c_BB = wq * (-2 * l1 * px_t * v_t - 2 * l2 * pz_t * v_t
@@ -502,8 +520,8 @@ def derivative_bsplines_coeffs(rt, xi, zj, dg, mu3, mu4, x0, z0, theta0, v0, dt,
             + np.einsum('lt,kt,t->lk', dBl, Bk, c_BdBl))
 
     A = (mu3 * np.sin(theta0) + mu4 * np.cos(theta0)) / v0 ** 2
-    I0 = A * np.outer(_bspline_vec((z0 - np.asarray(zj)) / dg),
-                      _bspline_vec((x0 - np.asarray(xi)) / dg))
+    I0 = A * np.outer(_folded_basis(np.atleast_1d(z0), zj, dg)[0][:, 0],
+                      _folded_basis(np.atleast_1d(x0), xi, dg)[0][:, 0])
 
     return Isum + I0, I0
 
