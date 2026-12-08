@@ -38,10 +38,15 @@ def _ray_adjoint_rhs(y, coeffs_mirror, dg, lims):
     xt, zt = _clamp(y[0], y[1], *lims)
     v, vx, vz, vxx, vzz, vxz = defvel(coeffs_mirror, xt, zt, dg)
     px, pz, l1, l2, l3, l4 = y[2], y[3], y[4], y[5], y[6], y[7]
-    dl1 = -l1 * px * 2 * v * vx - l2 * pz * 2 * v * vx \
-          + l3 * (vxx / v - vx * vx / v ** 2) + l4 * (vxz / v - vx * vz / v ** 2)
-    dl2 = -l1 * px * 2 * v * vz - l2 * pz * 2 * v * vz \
-          + l3 * (vxz / v - vx * vz / v ** 2) + l4 * (vzz / v - vz * vz / v ** 2)
+    # Outside the box the forward right-hand side is evaluated at the clamped
+    # point and does not depend on the clamped coordinate, so its derivative
+    # (the source term of l1 or l2) is zero there.
+    fx = 1.0 if xt == y[0] else 0.0
+    fz = 1.0 if zt == y[1] else 0.0
+    dl1 = fx * (-l1 * px * 2 * v * vx - l2 * pz * 2 * v * vx
+                + l3 * (vxx / v - vx * vx / v ** 2) + l4 * (vxz / v - vx * vz / v ** 2))
+    dl2 = fz * (-l1 * px * 2 * v * vz - l2 * pz * 2 * v * vz
+                + l3 * (vxz / v - vx * vz / v ** 2) + l4 * (vzz / v - vz * vz / v ** 2))
     dl3 = -l1 * v ** 2
     dl4 = -l2 * v ** 2
     return np.array([(v ** 2) * px, (v ** 2) * pz, -vx / v, -vz / v, dl1, dl2, dl3, dl4])

@@ -50,6 +50,7 @@ Run the main verification tests (each takes a few seconds and exits with code 0 
 python test_taylor.py       # single ray, model with curvature
 python test_two_rays.py     # two rays per event, N events, with regularisation
 python test_boundary_coeffs.py  # every velocity coefficient, including the boundary ones
+python test_outside_box.py      # ray that ends above the surface, with a p_z residual
 ```
 
 Run a short synthetic inversion:
@@ -70,6 +71,7 @@ All scripts save their figures as PNG files. Add `--show` to open them interacti
 | `test_taylor.py` | Quantitative verification of the single-ray gradient in a model with curvature. |
 | `test_two_rays.py` | Quantitative verification of the two-ray, $N$-event gradient. |
 | `test_boundary_coeffs.py` | Finite-difference check of the gradient with respect to every velocity coefficient, including those at the grid boundary (mirrored ghost nodes). |
+| `test_outside_box.py` | Finite-difference check of the single-ray gradient when the ray leaves the model box (ends above the surface) and the misfit includes $p_z$. |
 | `test_dx0_rk2.py`, `test_dz0_rk2.py`, `test_dtheta0_rk2.py`, `test_dtf_rk2.py`, `test_dwkl_rk2.py` | Visual one-parameter tests (misfit curve vs. first-order prediction) for $x_0$, $z_0$, $\theta_0$, $t_{\mathrm{f}}$ and $w_{kl}$. |
 | `make_figures_visual.py` | Multi-panel figures of the visual tests (visual tests). |
 | `example_inversion.py` | Synthetic two-ray stereotomographic inversion with L-BFGS-B. |

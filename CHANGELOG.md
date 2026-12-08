@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+- Adjoint equations when the ray leaves the model box (for example, when the ray passes the surface z = 0 before tf). The ray tracer evaluates the velocity at the clamped point, so its right-hand side does not depend on the clamped coordinate there; the adjoint source terms of lambda1 (x) and lambda2 (z) are now set to zero in that case. Before, the gradient with respect to z0 could be off by tens of percent when the end of the ray was above the surface and the misfit included p_z. With the weights of the examples (no p_z residual and rays ending close to the surface) the effect is negligible. New test: `test_outside_box.py`.
+
+## 1.0.1 (2026-12-07)
+
 ### Added
 - `stereotomo.py`: two-ray stereotomography for N events (misfit and adjoint-state gradient with summation at the shared scatterer, Laplacian regularisation, sparse sensitivity matrix, synthetic data and initialisation helpers).
 - `test_taylor.py`: quantitative verification of the single-ray gradient in a velocity model with curvature (finite differences, Taylor test, time-step study).
