@@ -8,8 +8,8 @@ authors:
     orcid: "https://orcid.org/0000-0001-9665-2238"
     affiliation: "Universidade Federal do Rio Grande do Norte"
     email: tbarros@dca.ufrn.br
-version: v1.0.1
-date-released: 2026-12-07
+version: v1.0.2
+date-released: 2026-12-08
 doi: 10.5281/zenodo.24902731
 repository-code: "https://github.com/ttlbarros/stomo-adjoint"
 license: MIT
